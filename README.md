@@ -55,6 +55,11 @@ sh sim/run.sh        # writes PNGs to sim/out/ (needs a C++ compiler and Python 
 | `tools/gen_font.py`, `tools/gen_voice.py` | Regenerate the glyphs and voice clips |
 | `sim/` | Desktop simulator |
 
+## Licence
+
+MIT (see `LICENSE`) for the code written for this project. The third-party
+parts listed below keep their own terms.
+
 ## Credits
 
 - `src/esp_lcd_st77916.*`: Espressif Systems, Apache-2.0.
