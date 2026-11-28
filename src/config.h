@@ -12,6 +12,11 @@
 #define NTP_SERVER_2 "time.google.com"
 #define NTP_SERVER_3 "time.cloudflare.com"
 
+// How often to re-check the time against the network while Wi-Fi is up. Each
+// check also sets the onboard battery-backed clock, which keeps time when
+// Wi-Fi (or power, if the backup battery is fitted) is unavailable.
+#define NTP_RESYNC_MINUTES 60
+
 // Backlight, 0-100. The face dims overnight between the two hours below
 // (24-hour local time). Set both levels equal to disable dimming.
 #define BRIGHTNESS_DAY 85

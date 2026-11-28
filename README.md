@@ -16,6 +16,10 @@ It needs no buttons: it joins your network, keeps time with NTP and draws.
   only), and the time spoken aloud when you double-clap. Chime and voice get
   quieter in a quiet room.
 - **Night:** the backlight dims and the tick and chime go silent overnight.
+- **Keeps time offline:** the onboard PCF85063 clock is set from the network
+  and restores the time at start-up, so it runs without Wi-Fi. While Wi-Fi is
+  up, the time is re-checked against NTP every hour. (Surviving a power cut
+  needs the board's backup battery fitted.)
 
 ## Hardware
 
@@ -54,6 +58,7 @@ sh sim/run.sh        # writes PNGs to sim/out/ (needs a C++ compiler and Python 
 | `src/face.cpp` | The clock face renderer (no hardware dependencies) |
 | `src/main.cpp` | Wi-Fi, NTP, frame scheduling across both cores |
 | `src/lcd.c`, `src/esp_lcd_st77916.*` | Panel bring-up and driver |
+| `src/rtc.cpp` | Battery-backed real-time clock |
 | `src/mic.c` | Microphone spectrum, room loudness, clap detection |
 | `src/speaker.c` | Tick, chime and spoken time |
 | `tools/gen_font.py`, `tools/gen_voice.py` | Regenerate the glyphs and voice clips |

@@ -12,6 +12,7 @@
 #include "face.h"
 #include "lcd.h"
 #include "mic.h"
+#include "rtc.h"
 #include "secrets.h"
 #include "speaker.h"
 
@@ -22,7 +23,11 @@ static const int PIN_PWR_KEY = 6;    // power button, low when pressed
 static const int PIN_PWR_LATCH = 7;  // hold high to stay on when running from a battery
 static const uint8_t EXPANDER_ADDR = 0x20;  // TCA9554; its pin 2 is the LCD reset
 
-static volatile bool g_synced = false;
+static volatile bool g_synced = false;       // network time received at least once
+static volatile bool g_sync_event = false;   // a network sync just happened: update the RTC
+static bool g_rtc_time = false;              // started from the battery-backed clock
+static uint32_t g_sync_count = 0;
+static time_t g_last_sync = 0;
 static bool g_have_wifi = false;
 static bool g_mic_ok = false;
 static bool g_speaker_ok = false;
@@ -55,7 +60,10 @@ static void set_backlight(int percent) {
 }
 
 // ------------------------------------------------------------------- time
-static void on_time_sync(struct timeval *) { g_synced = true; }
+static void on_time_sync(struct timeval *) {
+  g_synced = true;
+  g_sync_event = true;
+}
 
 // Until the first sync, start from when the firmware was built so the face
 // has something sensible to show (it is labelled as unsynced meanwhile).
@@ -129,6 +137,22 @@ void setup() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
   if (!lcd_reset_pulse()) Serial.println("[lcd] warning: IO expander did not answer, reset skipped");
   if (!lcd_begin()) fail("display init failed");
+  // Start from the battery-backed clock if it has a valid time; the network
+  // corrects it later. Falls back to the build time (labelled on the face).
+  time_t rtc_now;
+  if (rtc_read(&rtc_now, true)) {
+    struct timeval tv = {rtc_now, 0};
+    settimeofday(&tv, nullptr);
+    g_rtc_time = true;
+    struct tm tm;
+    localtime_r(&rtc_now, &tm);
+    char when[32];
+    strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tm);
+    Serial.printf("[rtc] time restored from the onboard clock: %s\n", when);
+  } else {
+    Serial.println("[rtc] no valid time in the onboard clock (first run, or it lost power)");
+  }
+
   if (!face_init(internal_alloc, CLOCK_24H, LCD_W * LCD_BAND_ROWS)) fail("out of memory for the renderer");
 
 #if SOUND_REACTIVE
@@ -154,6 +178,7 @@ void setup() {
 
   sntp_set_time_sync_notification_cb(on_time_sync);
   start_wifi();
+  sntp_set_sync_interval((uint32_t)NTP_RESYNC_MINUTES * 60 * 1000);
   if (g_have_wifi) configTzTime(CLOCK_TZ, NTP_SERVER_1, NTP_SERVER_2, NTP_SERVER_3);
   Serial.println("[clock] running");
 }
@@ -230,7 +255,7 @@ static int draw_frame(uint32_t budget_us, bool everything) {
   t.wday = tm.tm_wday;
   t.mday = tm.tm_mday;
   t.month = tm.tm_mon;
-  t.status = g_synced ? FACE_SYNCED : (g_have_wifi ? FACE_SYNCING : FACE_NO_WIFI);
+  t.status = (g_synced || g_rtc_time) ? FACE_SYNCED : (g_have_wifi ? FACE_SYNCING : FACE_NO_WIFI);
   t.uptime_ms = millis();
   if (g_mic_ok) {
     uint8_t bands[MIC_BANDS], level;
@@ -306,8 +331,9 @@ void loop() {
     localtime_r(&tt, &tm);
     char when[32];
     strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tm);
-    Serial.printf("[clock] %s  synced=%d  wifi=%s rssi=%d  fps=%.1f  full-refresh=%.1f/s  heap=%u\n", when,
-                  (int)g_synced, WiFi.status() == WL_CONNECTED ? "up" : "down", (int)WiFi.RSSI(),
+    Serial.printf("[clock] %s  time=%s syncs=%u last=%lds ago  wifi=%s rssi=%d  fps=%.1f  full-refresh=%.1f/s  heap=%u\n", when,
+                  g_synced ? "network" : (g_rtc_time ? "onboard-clock" : "unset"), (unsigned)g_sync_count,
+                  g_last_sync ? (long)(tt - g_last_sync) : -1L, WiFi.status() == WL_CONNECTED ? "up" : "down", (int)WiFi.RSSI(),
                   frames * 1000.0f / (now - last_report), bands * 1000.0f / (now - last_report) / BANDS,
                   (unsigned)ESP.getFreeHeap());
     if (g_speaker_ok) Serial.printf("[speaker] tick volume now %s\n", millis() < (uint32_t)TICK_PREVIEW_SECONDS * 1000 ? "day level (power-up preview)" : "by time of day");
@@ -320,6 +346,28 @@ void loop() {
     last_report = now;
   }
   wifi_watchdog();
+
+  // After each network sync, set the onboard clock. Done just after a whole
+  // second so the chip's seconds line up with real ones.
+  if (g_sync_event) {
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    if (tv.tv_usec < 40000) {
+      g_sync_event = false;
+      time_t before;
+      bool had = rtc_read(&before, false);
+      bool ok = rtc_write(tv.tv_sec);
+      g_sync_count++;
+      g_last_sync = tv.tv_sec;
+      if (!ok)
+        Serial.println("[rtc] warning: could not write the onboard clock");
+      else if (had)
+        Serial.printf("[rtc] network time confirmed (sync #%u); onboard clock was off by %+ld s, now set\n",
+                      (unsigned)g_sync_count, (long)(before - tv.tv_sec));
+      else
+        Serial.printf("[rtc] network time received (sync #%u); onboard clock set\n", (unsigned)g_sync_count);
+    }
+  }
 
   // Serial test hooks: send 't' to say the time, 'c' to play the chime.
   while (Serial.available() > 0) {
