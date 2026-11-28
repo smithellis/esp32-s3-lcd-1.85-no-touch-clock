@@ -1,0 +1,14 @@
+.pio/
+sim/out/
+.DS_Store
+
+# Wi-Fi credentials. Never commit; copy src/secrets.example.h instead.
+src/secrets.h
+
+# Built firmware embeds the Wi-Fi credentials, so keep binaries out too.
+*.bin
+*.elf
+
+# Waveshare factory image (get it from their repo) and generated voice clips
+# (made locally with tools/gen_voice.py from a macOS system voice).
+backup/
