@@ -3,6 +3,10 @@
 A Wi-Fi clock face for the round 360x360 Waveshare ESP32-S3-LCD-1.85 board.
 It needs no buttons: it joins your network, keeps time with NTP and draws.
 
+![The clock face at night, dawn and midday, and reacting to music](docs/preview.png)
+
+*Simulator renders (`sim/run.sh`) of the same drawing code the device runs: night, dawn, midday, and dusk with music playing.*
+
 - **Face:** big digital time, weekday and date; a minute ring and an hour ring
   ending in glowing beads; a seconds comet sweeping the tick marks. The colours
   drift through the day (night, dawn, day, dusk).
