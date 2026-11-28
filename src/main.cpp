@@ -65,16 +65,6 @@ static void on_time_sync(struct timeval *) {
   g_sync_event = true;
 }
 
-// Until the first sync, start from when the firmware was built so the face
-// has something sensible to show (it is labelled as unsynced meanwhile).
-static void set_clock_from_build_time() {
-  struct tm tm = {};
-  strptime(__DATE__ " " __TIME__, "%b %d %Y %H:%M:%S", &tm);
-  tm.tm_isdst = -1;
-  struct timeval tv = {mktime(&tm), 0};
-  settimeofday(&tv, nullptr);
-}
-
 static void start_wifi() {
   g_have_wifi = strlen(WIFI_SSID) > 0;
   if (!g_have_wifi) {
@@ -132,13 +122,12 @@ void setup() {
 
   setenv("TZ", CLOCK_TZ, 1);
   tzset();
-  set_clock_from_build_time();
 
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
   if (!lcd_reset_pulse()) Serial.println("[lcd] warning: IO expander did not answer, reset skipped");
   if (!lcd_begin()) fail("display init failed");
   // Start from the battery-backed clock if it has a valid time; the network
-  // corrects it later. Falls back to the build time (labelled on the face).
+  // corrects it later. Otherwise the face shows dashes until the first sync.
   time_t rtc_now;
   if (rtc_read(&rtc_now, true)) {
     struct timeval tv = {rtc_now, 0};
@@ -302,8 +291,8 @@ static int draw_frame(uint32_t budget_us, bool everything) {
   if (g_speaker_ok) {
     bool preview = millis() < (uint32_t)TICK_PREVIEW_SECONDS * 1000;
     speaker_set_tick_volume(night && !preview ? TICK_VOLUME_NIGHT : TICK_VOLUME_DAY);
-    if (millis() > 5000) speaker_set_chime_volume(night ? 0 : CHIME_VOLUME);  // after the start-up chime
-    if (CLAP_ANNOUNCE && g_mic_ok && mic_take_double_clap()) {
+    if (millis() > 5000) speaker_set_chime_volume(night || !(g_synced || g_rtc_time) ? 0 : CHIME_VOLUME);  // after the start-up chime
+    if (CLAP_ANNOUNCE && g_mic_ok && mic_take_double_clap() && (g_synced || g_rtc_time)) {
       Serial.printf("[mic] double clap -> saying the time (%02d:%02d)\n", tm.tm_hour, tm.tm_min);
       speaker_say_time(tm.tm_hour, tm.tm_min);
     }

@@ -14,7 +14,7 @@ OUT = os.path.join(HERE, "..", "src", "font_data.h")
 
 # name, file, weight, pixel size, characters, tabular digits?
 FONTS = [
-    ("font_big", "Outfit.ttf", 300, 92, "0123456789:", False),
+    ("font_big", "Outfit.ttf", 300, 92, "0123456789:-", False),
     ("font_small", "Outfit.ttf", 500, 19, " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.-", False),
 ]
 
@@ -39,6 +39,13 @@ def build(name, file, weight, size, chars, tabular):
         if w and h:
             img = Image.new("L", (w, h), 0)
             ImageDraw.Draw(img).text((-x0, -y0), ch, font=font, fill=255, anchor="ls")
+            ink = img.getbbox()  # trim to the pixels actually drawn
+            if ink:
+                img = img.crop(ink)
+                xo, y0 = xo + ink[0], y0 + ink[1]
+                w, h = img.size
+            else:
+                w = h = 0
             blob += img.tobytes()
         glyphs.append((ord(ch), off, w, h, int(round(xo)), int(y0), int(round(adv))))
     cap = -font.getbbox("0", anchor="ls")[1]

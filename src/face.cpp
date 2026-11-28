@@ -337,9 +337,13 @@ void face_begin_frame(const FaceTime &t) {
     for (int i = 0; i <= 1024; i++) g_sqrt[i] = sqrtf(i / 1024.0f);
     once = true;
   }
-  const float sec = t.second + t.frac;
-  const float min_f = (t.minute + sec / 60.0f) / 60.0f;  // 0..1 around the dial
-  const float hour_f = ((t.hour % 12) + t.minute / 60.0f + sec / 3600.0f) / 12.0f;
+  // Until the time is known (no network sync yet and nothing in the onboard
+  // clock) show dashes and empty rings rather than a guess. The seconds comet
+  // still circles so the face is visibly alive.
+  const bool known = t.status == FACE_SYNCED;
+  const float sec = known ? t.second + t.frac : (t.uptime_ms % 60000) / 1000.0f;
+  const float min_f = known ? (t.minute + sec / 60.0f) / 60.0f : 0.0f;  // 0..1 around the dial
+  const float hour_f = known ? ((t.hour % 12) + t.minute / 60.0f + sec / 3600.0f) / 12.0f : 0.0f;
   const float sec_f = sec / 60.0f;
   const Palette pal = palette_at(t.hour + t.minute / 60.0f + sec / 3600.0f);
 
@@ -360,8 +364,8 @@ void face_begin_frame(const FaceTime &t) {
     }
     F.k[i] = F.head[i] > 0 ? (255u << 16) / F.head[i] : 0;
   };
-  arc(0, hour_f, (t.hour % 12) * 3600 + t.minute * 60 + sec, pal.a, pal.b);
-  arc(1, min_f, t.minute * 60 + sec, pal.b, pal.c);
+  arc(0, hour_f, known ? (t.hour % 12) * 3600 + t.minute * 60 + sec : 1e9f, pal.a, pal.b);
+  arc(1, min_f, known ? t.minute * 60 + sec : 1e9f, pal.b, pal.c);
 
   F.sec_head = (uint32_t)(sec_f * 65536.0f) & 0xFFFF;
   F.sec_lit = pack(mix(pal.c, hex(0xFFFFFF), 0.35f));
@@ -380,8 +384,8 @@ void face_begin_frame(const FaceTime &t) {
     if (amp > 2) F.bars_on = true;
   }
   const float swell = 1.0f + 0.45f * g_level / 255.0f;  // bead halos swell with loudness
-  set_bead(F.beads[0], hour_f, HOUR_R, 6.0f, 19.0f * swell, pal.b);
-  set_bead(F.beads[1], min_f, MIN_R, 6.0f, 19.0f * swell, pal.c);
+  set_bead(F.beads[0], hour_f, HOUR_R, 6.0f, known ? 19.0f * swell : 0.0f, pal.b);  // radius 0 hides it
+  set_bead(F.beads[1], min_f, MIN_R, 6.0f, known ? 19.0f * swell : 0.0f, pal.c);
   set_bead(F.beads[2], sec_f, SEC_R, 2.8f, 13.0f * swell, pal.c);
 
   // --- centre text
@@ -394,7 +398,9 @@ void face_begin_frame(const FaceTime &t) {
   const uint32_t tint = pack(mix(hex(white), pal.b, 0.38f));
 
   TextRun &time_run = F.text[0];
-  if (g_24h) {
+  if (!known) {
+    snprintf(time_run.s, sizeof time_run.s, "--:--");
+  } else if (g_24h) {
     snprintf(time_run.s, sizeof time_run.s, "%02d:%02d", t.hour, t.minute);
   } else {
     int h = t.hour % 12;
@@ -420,7 +426,9 @@ void face_begin_frame(const FaceTime &t) {
 
   // Line below: date, plus AM/PM in 12-hour mode.
   TextRun &bot = F.text[2];
-  if (g_24h)
+  if (!known)
+    bot.s[0] = 0;
+  else if (g_24h)
     snprintf(bot.s, sizeof bot.s, "%s %d", MONTHS[t.month % 12], t.mday);
   else
     snprintf(bot.s, sizeof bot.s, "%s %d  %s", MONTHS[t.month % 12], t.mday, t.hour < 12 ? "AM" : "PM");
@@ -538,6 +546,7 @@ static void draw_seconds(const Ctx &C) {
 
 // A glowing bead: solid core with a soft additive halo.
 static void draw_bead(const Ctx &C, const Bead &b) {
+  if (b.halo_r <= 0) return;
   int x0 = (int)floorf(b.x - b.halo_r), x1 = (int)ceilf(b.x + b.halo_r) + 1;
   int y0 = (int)floorf(b.y - b.halo_r), y1 = (int)ceilf(b.y + b.halo_r) + 1;
   if (x0 < C.x0) x0 = C.x0;
@@ -572,7 +581,9 @@ static void draw_text(const Ctx &C, const TextRun &r) {
     const Glyph *g = find_glyph(f, *s);
     if (!g) continue;
     const bool colon = *s == ':';
-    const int baseline = r.baseline - (colon ? r.colon_lift : 0);
+    // In the big time, ':' and '-' are raised to the middle of the digits.
+    const int dash_lift = (*s == '-' && r.colon_lift) ? (g->yo + g->h / 2) + f.cap / 2 : 0;
+    const int baseline = r.baseline - (colon ? r.colon_lift : dash_lift);
     const uint32_t alpha = colon ? r.colon_alpha : r.alpha;
     const int gx = pen + g->xo, gy = baseline + g->yo;
     pen += g->adv + r.tracking;

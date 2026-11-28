@@ -19,7 +19,8 @@ It needs no buttons: it joins your network, keeps time with NTP and draws.
 - **Keeps time offline:** the onboard PCF85063 clock is set from the network
   and restores the time at start-up, so it runs without Wi-Fi. While Wi-Fi is
   up, the time is re-checked against NTP every hour. (Surviving a power cut
-  needs the board's backup battery fitted.)
+  needs the board's backup battery fitted.) Until it has a real time it shows
+  `--:--` rather than a guess.
 
 ## Hardware
 
